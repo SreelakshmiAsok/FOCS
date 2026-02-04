@@ -3,15 +3,28 @@ const bcrypt = require('bcrypt');
 
 class CryptoService {
     constructor() {
-        // Generate server-wide RSA key pair for demonstration
-        // In a real app, these would be loaded from secure storage/env
-        const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-            modulusLength: 2048,
-            publicKeyEncoding: { type: 'spki', format: 'pem' },
-            privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-        });
-        this.serverPublicKey = publicKey;
-        this.serverPrivateKey = privateKey;
+        const path = require('path');
+        const fs = require('fs');
+        const KEY_PATH = path.join(__dirname, '../data/keys.json');
+
+        if (fs.existsSync(KEY_PATH)) {
+            const keys = JSON.parse(fs.readFileSync(KEY_PATH, 'utf8'));
+            this.serverPublicKey = keys.publicKey;
+            this.serverPrivateKey = keys.privateKey;
+        } else {
+            console.log("Generating New System RSA Keys...");
+            const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+                modulusLength: 2048,
+                publicKeyEncoding: { type: 'spki', format: 'pem' },
+                privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+            });
+            this.serverPublicKey = publicKey;
+            this.serverPrivateKey = privateKey;
+
+            // Persist the keys
+            fs.writeFileSync(KEY_PATH, JSON.stringify({ publicKey, privateKey }, null, 2), 'utf8');
+            console.log("System RSA Keys Persisted Successfully.");
+        }
     }
 
     // --- HASHING ---
@@ -77,6 +90,27 @@ class CryptoService {
 
     decodeBase64(data) {
         return Buffer.from(data, 'base64').toString('utf8');
+    }
+
+    rotateKeys() {
+        const path = require('path');
+        const fs = require('fs');
+        const KEY_PATH = path.join(__dirname, '../data/keys.json');
+
+        console.log("Rotating System RSA Keys...");
+        const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        });
+
+        this.serverPublicKey = publicKey;
+        this.serverPrivateKey = privateKey;
+
+        // Persist the new keys
+        fs.writeFileSync(KEY_PATH, JSON.stringify({ publicKey, privateKey }, null, 2), 'utf8');
+        console.log("New System RSA Keys Persisted Successfully.");
+        return publicKey;
     }
 }
 

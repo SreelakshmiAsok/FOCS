@@ -86,9 +86,10 @@ app.get('/api/emails', rbac('emails', 'viewOwn'), async (req, res) => {
 
 // --- DETECTION ROUTES ---
 
-app.post('/api/detection/scan/:emailId', rbac('emails', 'scanOwn'), async (req, res) => {
+app.post('/api/detection/scan', rbac('emails', 'scanOwn'), async (req, res) => {
     try {
-        const result = await detectionService.scanEmail(req.params.emailId);
+        const { emailId } = req.body;
+        const result = await detectionService.scanEmail(emailId);
         res.json(result);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -104,19 +105,58 @@ app.get('/api/reports', rbac('reports', 'viewOwn'), (req, res) => {
     res.json(reports);
 });
 
-app.post('/api/emails/quarantine/:id', rbac('emails', 'quarantine'), async (req, res) => {
+app.post('/api/emails/quarantine', rbac('emails', 'quarantine'), async (req, res) => {
     try {
+        const { id } = req.body;
         const { readDB, writeDB } = require('./data/db.util');
         const db = readDB();
-        const email = db.emails.find(e => e.id === req.params.id);
+        const email = db.emails.find(e => e.id === id);
         if (email) {
             email.status = 'QUARANTINED';
             writeDB(db);
-            await auditService.log(req.user.id, 'QUARANTINE_ACTION', `Email ${req.params.id} moved to quarantine`);
+            await auditService.log(req.user.id, 'QUARANTINE_ACTION', `Email ${id} moved to quarantine`);
             res.json({ message: 'Email Quarantined Securely' });
         } else {
             res.status(404).json({ error: 'Email not found' });
         }
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/emails/release', rbac('emails', 'quarantine'), async (req, res) => {
+    try {
+        const { id } = req.body;
+        const { readDB, writeDB } = require('./data/db.util');
+        const db = readDB();
+        const email = db.emails.find(e => e.id === id);
+        if (email) {
+            email.status = null;
+            writeDB(db);
+            await auditService.log(req.user.id, 'RELEASE_ACTION', `Email ${id} released from quarantine`);
+            res.json({ message: 'Email Released Successfully' });
+        } else {
+            res.status(404).json({ error: 'Email not found' });
+        }
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/emails/delete', rbac('emails', 'quarantine'), async (req, res) => {
+    try {
+        const { id } = req.body;
+        const { readDB, writeDB } = require('./data/db.util');
+        const db = readDB();
+
+        // Remove from emails
+        db.emails = db.emails.filter(e => e.id !== id);
+        // Also remove related reports if any
+        db.reports = db.reports.filter(r => r.emailId !== id);
+
+        writeDB(db);
+        await auditService.log(req.user.id, 'DELETE_PERMANENT', `Email ${id} permanently deleted from system`);
+        res.json({ message: 'Email Permanently Deleted' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -134,6 +174,16 @@ app.get('/api/logs', rbac('logs', 'view'), async (req, res) => {
 
 app.get('/api/system/key', rbac('system', 'manageKeys'), (req, res) => {
     res.json({ publicKey: cryptoService.serverPublicKey });
+});
+
+app.post('/api/system/rotate', rbac('system', 'manageKeys'), async (req, res) => {
+    try {
+        const newPublicKey = cryptoService.rotateKeys();
+        await auditService.log(req.user.id, 'KEY_ROTATION', 'System RSA keys rotated and persisted');
+        res.json({ publicKey: newPublicKey, message: 'Infrastructure keys rotated successfully' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 // Basic Health Check
