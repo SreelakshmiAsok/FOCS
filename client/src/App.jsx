@@ -330,7 +330,8 @@ const ReportsView = ({ user }) => {
             const res = await detection.scan(emailId);
             setReports(prev => [...prev, res.data]);
         } catch (err) {
-            alert('Scan failed: Access Denied or Encryption Error');
+            const errMsg = err.response?.data?.error || err.message;
+            alert(`Scan failed: ${errMsg}`);
         }
     };
 
@@ -341,23 +342,78 @@ const ReportsView = ({ user }) => {
                 {isSA ? 'View all encrypted communications currently awaiting security validation.' : 'These emails are encrypted. Click scan to verify their safety using RSA-signed reports.'}
             </p>
             <div className="email-table glass-card">
-                {emailsList.filter(e => !reports.find(r => r.emailId === e.id)).map(e => (
+                {emailsList.filter(e => !reports.find(r => r.emailId === e.id) && e.status !== 'QUARANTINED').map(e => (
                     <div key={e.id} className="email-row">
                         <span>{e.sender}</span>
                         <span className="encrypted-tag">AES_ENCRYPTED</span>
                         <div style={{ display: 'flex', gap: '10px' }}>
                             <button className="btn btn-outline btn-sm" onClick={() => handleScan(e.id)}>Secure Scan</button>
-                            {isSA && <button className="btn btn-outline btn-sm danger-text" onClick={async () => {
-                                await emails.quarantine(e.id);
-                                const eRes = await emails.getAll();
-                                setEmailsList(eRes.data);
-                            }}>Quarantine</button>}
+                            {isSA && (
+                                <button
+                                    className="btn btn-outline btn-sm danger-text"
+                                    onClick={async () => {
+                                        try {
+                                            await emails.quarantine(e.id);
+                                            alert('Email Moved to Quarantine Successfully');
+                                            const eRes = await emails.getAll();
+                                            setEmailsList(eRes.data);
+                                        } catch (err) {
+                                            alert('Failed to quarantine email');
+                                        }
+                                    }}
+                                >
+                                    Quarantine
+                                </button>
+                            )}
                         </div>
                     </div>
                 ))}
             </div>
 
-            <h3 style={{ marginTop: '2rem' }}>{isSA ? '🛡️ Global Detection Audit (Signed)' : 'Detection Reports (Digitally Signed)'}</h3>
+            <div className="quarantine-vault" style={{ marginTop: '2rem' }}>
+                <h3>🗄️ Quarantine Vault (Isolated Items)</h3>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '1rem' }}>
+                    These items are completely isolated from the system. Releasing them will move them back to the active audit log.
+                </p>
+                <div className="email-table glass-card" style={{ border: '1px solid var(--danger)' }}>
+                    {emailsList.filter(e => e.status === 'QUARANTINED').length === 0 ? (
+                        <p style={{ padding: '20px', textAlign: 'center', opacity: 0.5 }}>Vault is empty. No items currently in isolation.</p>
+                    ) : (
+                        emailsList.filter(e => e.status === 'QUARANTINED').map(e => (
+                            <div key={e.id} className="email-row">
+                                <span>{e.sender}</span>
+                                <span className="encrypted-tag" style={{ background: 'rgba(255, 77, 77, 0.1)', color: 'var(--danger)' }}>QUARANTINED</span>
+                                <div style={{ display: 'flex', gap: '10px' }}>
+                                    <button className="btn btn-outline btn-sm success-text" onClick={async () => {
+                                        try {
+                                            await emails.release(e.id);
+                                            alert('Email Released to Audit Log');
+                                            const eRes = await emails.getAll();
+                                            setEmailsList(eRes.data);
+                                        } catch (err) {
+                                            alert('Release failed');
+                                        }
+                                    }}>Release</button>
+                                    <button className="btn btn-outline btn-sm danger-text" onClick={async () => {
+                                        if (window.confirm('Permanently delete this item? This cannot be undone.')) {
+                                            try {
+                                                await emails.delete(e.id);
+                                                alert('Item Dumped Successfully');
+                                                const eRes = await emails.getAll();
+                                                setEmailsList(eRes.data);
+                                            } catch (err) {
+                                                alert('Dump failed');
+                                            }
+                                        }
+                                    }}>Dump</button>
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
+            </div>
+
+            <h3 style={{ marginTop: '3rem' }}>{isSA ? '🛡️ Global Detection Audit (Signed)' : 'Detection Reports (Digitally Signed)'}</h3>
             {isAdmin && (
                 <div style={{ marginTop: '2rem' }}>
                     <h3>🔐 Access Control Matrix (ACM)</h3>
@@ -430,7 +486,12 @@ const ReportsView = ({ user }) => {
                                     </span>
                                 </div>
                             </div>
-                            <p style={{ fontSize: '0.8rem', marginBottom: '10px' }}>{isSA ? `Target: ${senderLabel}` : 'Threat Analysis Active'}</p>
+                            <p style={{ fontSize: '0.8rem', marginBottom: '10px' }}>
+                                {isSA ? `Target: ${senderLabel}` : 'Threat Analysis Active'}
+                                {isSA && relatedEmail?.status === 'QUARANTINED' && (
+                                    <span className="encrypted-tag" style={{ marginLeft: '10px', background: 'rgba(255, 77, 77, 0.1)', color: 'var(--danger)' }}>QUARANTINED</span>
+                                )}
+                            </p>
 
                             <div className="findings-area" style={{ marginBottom: '15px' }}>
                                 <span className="label" style={{ fontSize: '0.7rem', color: 'var(--primary)', fontWeight: 'bold' }}>DETECTION FINDINGS:</span>
@@ -453,6 +514,24 @@ const ReportsView = ({ user }) => {
                             <div className="signature-badge">
                                 <Shield size={12} /> {isSA ? 'Audit Chain Validated' : 'Digital Signature Verified (RSA-2048)'}
                             </div>
+                            {isSA && r.result === 'PHISHING' && relatedEmail?.status !== 'QUARANTINED' && (
+                                <button
+                                    className="btn btn-primary btn-sm w-full"
+                                    style={{ marginTop: '15px', background: 'var(--danger)', color: '#fff' }}
+                                    onClick={async () => {
+                                        try {
+                                            await emails.quarantine(r.emailId);
+                                            alert('Threat Neutralized and Quarantined');
+                                            const eRes = await emails.getAll();
+                                            setEmailsList(eRes.data);
+                                        } catch (err) {
+                                            alert('Quarantine failed');
+                                        }
+                                    }}
+                                >
+                                    Quarantine Threat
+                                </button>
+                            )}
                         </div>
                     );
                 })}
@@ -556,7 +635,21 @@ const KeyManagementView = () => {
                     <div className="stat-pill"><strong>Hybrid:</strong> Active</div>
                 </div>
 
-                <button className="btn btn-outline" style={{ marginTop: '2rem' }} onClick={() => alert('Infrastructure Key Rotation Triggered (Simulated)')}>
+                <button
+                    className="btn btn-outline"
+                    style={{ marginTop: '2rem' }}
+                    onClick={async () => {
+                        if (window.confirm('WARNING: Rotating infrastructure keys will make ALL existing encrypted emails un-scannable. This action is logged for audit. Proceed?')) {
+                            try {
+                                const res = await system.rotateKeys();
+                                setKey(res.data.publicKey);
+                                alert('Infrastructure Keys Rotated Successfully');
+                            } catch (err) {
+                                alert('Key Rotation Failed: Unauthorized or Encryption Service Error');
+                            }
+                        }
+                    }}
+                >
                     Rotate Assets
                 </button>
             </div>

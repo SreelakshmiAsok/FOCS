@@ -22,17 +22,20 @@ export const emails = {
     ingest: (data) => api.post('/emails/ingest', data),
     sync: () => api.post('/emails/sync'),
     getAll: () => api.get('/emails'),
-    quarantine: (id) => api.post(`/emails/quarantine/${id}`),
+    quarantine: (id) => api.post('/emails/quarantine', { id }),
+    release: (id) => api.post('/emails/release', { id }),
+    delete: (id) => api.post('/emails/delete', { id }),
 };
 
 export const detection = {
-    scan: (emailId) => api.post(`/detection/scan/${emailId}`),
+    scan: (emailId) => api.post('/detection/scan', { emailId }),
     getReports: () => api.get('/reports'),
 };
 
 export const system = {
     getLogs: () => api.get('/logs'),
     getPublicKey: () => api.get('/system/key'),
+    rotateKeys: () => api.post('/system/rotate'),
 };
 
 export default api;
